@@ -2,7 +2,7 @@ import { get, put } from '@vercel/blob'
 import { currentUserId } from '../_lib/auth.js'
 import { sql } from '../_lib/db.js'
 import { error, handle } from '../_lib/http.js'
-import { photoPath } from '../_lib/photos.js'
+import { PHOTO_ACCESS, photoPath } from '../_lib/photos.js'
 import { ID_RE } from '../_lib/records.js'
 
 // the app sends ~100–300 KB JPEGs; Vercel caps request bodies at 4.5 MB
@@ -13,14 +13,14 @@ function photoId(req: Request): string | null {
   return ID_RE.test(id) ? id : null
 }
 
-/** Stream a private photo back to its owner. */
+/** Stream a photo back to its owner. */
 export const GET = handle(async (req) => {
   const userId = await currentUserId(req)
   if (!userId) return error(401, 'Not signed in')
   const id = photoId(req)
   if (!id) return error(400, 'Invalid id')
 
-  const result = await get(photoPath(userId, id), { access: 'private' })
+  const result = await get(photoPath(userId, id), { access: PHOTO_ACCESS })
   if (!result || result.statusCode !== 200) return error(404, 'Not found')
   return new Response(result.stream, {
     headers: {
@@ -43,7 +43,7 @@ export const PUT = handle(async (req) => {
   if (!body.byteLength || body.byteLength > MAX_BYTES) return error(413, 'Photo too large')
 
   await put(photoPath(userId, id), body, {
-    access: 'private',
+    access: PHOTO_ACCESS,
     contentType: type,
     addRandomSuffix: false,
     allowOverwrite: true,
