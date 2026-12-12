@@ -1148,6 +1148,18 @@ textarea {
   gap: 10px;
 }
 
+/* ---------- cloud upload prompt ---------- */
+
+.cloud-upload p {
+  margin: 0 0 10px;
+}
+
+.cloud-upload .hint {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
 /* ---------- language switch ---------- */
 
 .lang-switch {

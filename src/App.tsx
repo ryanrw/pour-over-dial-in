@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useAuth } from './auth'
 import { AccountBox } from './components/AccountBox'
+import { CloudUploadPrompt } from './components/CloudUploadPrompt'
 import { DripForm } from './components/DripForm'
 import { DripperIcon, MenuIcon } from './components/Icons'
 import { InstallPrompt } from './components/InstallPrompt'
@@ -13,7 +14,7 @@ import { useI18n } from './i18n'
 import { useInstall } from './install'
 import { parseBackup, restoreBackup } from './backup'
 import { putPhoto } from './photos'
-import { forgetUser, sortSessions, unsyncedCount, useAppData } from './store'
+import { forgetUser, guestData, moveGuestDataTo, sortSessions, unsyncedCount, useAppData } from './store'
 import { emptyScores, type AppData, type Drip, type DripInput, type Session, type SessionInput, sessionTitle } from './types'
 import { uid } from './utils'
 
@@ -78,8 +79,27 @@ export default function App() {
   }
   const account = { ...auth, signOut }
 
-  // never stack the install popup on top of a form
-  const installPrompt = install.open && !sessionEditor && !dripEditor && (
+  // notes saved before signing in: offer to move them into the account
+  const [uploadHidden, setUploadHidden] = useState(false)
+  const userId = auth.user?.id
+  const guest = useMemo(() => (userId ? guestData() : null), [userId])
+  const uploadOpen = !!auth.user && !!guest?.sessions.length && !uploadHidden && !sessionEditor && !dripEditor
+  const uploadPrompt = uploadOpen && guest && auth.user && (
+    <CloudUploadPrompt
+      email={auth.user.email}
+      coffees={guest.sessions.length}
+      brews={guest.drips.length}
+      onLater={() => setUploadHidden(true)}
+      onUpload={() => {
+        if (!auth.user) return
+        moveGuestDataTo(auth.user, auth.expired)
+        setUploadHidden(true) // nothing left to upload; the prompt won't come back
+      }}
+    />
+  )
+
+  // never stack the install popup on top of a form or the upload prompt
+  const installPrompt = install.open && !sessionEditor && !dripEditor && !uploadOpen && (
     <InstallPrompt
       platform={install.platform}
       canPrompt={install.canPrompt}
@@ -199,6 +219,7 @@ export default function App() {
         </div>
         <ImportLink onImport={store.replaceAll} />
         <AccountBox auth={account} />
+        {uploadPrompt}
         {installPrompt}
       </main>
     )
@@ -293,6 +314,7 @@ export default function App() {
         </Modal>
       )}
 
+      {uploadPrompt}
       {installPrompt}
     </div>
   )

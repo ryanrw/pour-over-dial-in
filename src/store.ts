@@ -94,6 +94,44 @@ export function forgetUser(userId: string) {
   for (const key of [userKey(userId), `${PREFIX}:outbox:${userId}`, `${PREFIX}:photos:${userId}`]) clearKey(key)
 }
 
+/** What a guest saved on this device before signing in. */
+export function guestData(): AppData {
+  return accounts.get(GUEST_KEY)?.store.data ?? loadData(GUEST_KEY)
+}
+
+const BACKUP_PREFIX = `${PREFIX}:backup:`
+
+/**
+ * Hand the guest's notes to a signed-in account: merge them into its copy,
+ * queue them for upload, and keep the original under a backup key.
+ */
+export function moveGuestDataTo(user: User, onExpired: () => void): number {
+  const guest = guestData()
+  const { store } = account(user, onExpired)
+  const d = store.data
+
+  const newer = <T extends { id: string; updatedAt: number }>(mine: T[], theirs: T[]) => {
+    const byId = new Map(mine.map((r) => [r.id, r]))
+    for (const r of theirs) if ((byId.get(r.id)?.updatedAt ?? -1) < r.updatedAt) byId.set(r.id, r)
+    return [...byId.values()]
+  }
+  store.commit(
+    { ...d, sessions: newer(d.sessions, guest.sessions), drips: newer(d.drips, guest.drips) },
+    // the server keeps whichever copy is newer, so sending everything is safe
+    { coffees: guest.sessions.map((s) => entry(s)), drips: guest.drips.map((dr) => entry(dr)) },
+  )
+
+  const savedAt = Date.now()
+  try {
+    localStorage.setItem(`${BACKUP_PREFIX}${savedAt}`, JSON.stringify({ ...guest, savedAt, userId: user.id }))
+    localStorage.removeItem(GUEST_KEY)
+  } catch {
+    // couldn't write the backup: leave the guest copy where it is
+  }
+  accounts.delete(GUEST_KEY)
+  return guest.sessions.length
+}
+
 /** Changes on this device that haven't reached the server yet. */
 export function unsyncedCount(userId: string): number {
   return accounts.get(userKey(userId))?.syncer?.outbox.size ?? new Outbox(userId).size

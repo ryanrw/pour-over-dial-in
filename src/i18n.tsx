@@ -118,6 +118,16 @@ export const en = {
     error: (n: number) => (n ? `Couldn’t sync · ${n} waiting, will retry` : 'Couldn’t sync, will retry'),
   },
 
+  cloudUpload: {
+    title: 'Move your notes to the cloud',
+    found: (coffees: number, brews: number) =>
+      `This device has ${coffees} ${coffees === 1 ? 'coffee' : 'coffees'} and ${brews} ${brews === 1 ? 'brew' : 'brews'} saved from before you signed in.`,
+    where: (email: string) => `They’ll be uploaded to ${email} so you can open them on any device.`,
+    backup: 'A copy stays on this device as a backup.',
+    later: 'Later',
+    upload: 'Upload',
+  },
+
   install: {
     title: 'Add to Home Screen',
     pitch: 'Open it straight from your home screen, full screen like an app.',
@@ -247,6 +257,15 @@ const th: Dict = {
     syncing: () => 'กำลังซิงค์…',
     offline: (n) => (n ? `ออฟไลน์ · รอส่ง ${n} รายการ` : 'ออฟไลน์'),
     error: (n) => (n ? `ซิงค์ไม่สำเร็จ · รอส่ง ${n} รายการ จะลองใหม่` : 'ซิงค์ไม่สำเร็จ จะลองใหม่'),
+  },
+
+  cloudUpload: {
+    title: 'ย้ายโน้ตขึ้น cloud',
+    found: (coffees, brews) => `ในเครื่องนี้มีกาแฟ ${coffees} ตัว และโน้ตการดริป ${brews} ครั้ง ที่บันทึกไว้ก่อนเข้าสู่ระบบ`,
+    where: (email) => `จะอัปโหลดเข้าบัญชี ${email} เพื่อให้เปิดดูได้จากทุกเครื่อง`,
+    backup: 'ข้อมูลเดิมจะยังเก็บไว้ในเครื่องนี้เป็น backup',
+    later: 'ไว้ทีหลัง',
+    upload: 'อัปโหลด',
   },
 
   install: {
