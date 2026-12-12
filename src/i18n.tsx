@@ -24,6 +24,7 @@ export const en = {
     `Delete "${coffee}" and all ${n} ${n === 1 ? 'note' : 'notes'}?`,
   brews: (n: number) => `${n} ${n === 1 ? 'brew' : 'brews'}`,
   storageNote: 'Data stays on this device · back it up to a file',
+  storageNoteCloud: 'Saved to your account · you can still export a backup file',
   confirmImport: (sessions: number, drips: number) =>
     `Import ${sessions} coffees / ${drips} notes? Your current data will be replaced.`,
   addToHome: 'Add to Home Screen',
@@ -106,6 +107,15 @@ export const en = {
     signOut: 'Sign out',
     failed: 'Couldn’t sign in. Please try again.',
     unavailable: 'Google sign-in isn’t available right now. Check your connection.',
+    confirmSignOut: (n: number) =>
+      `${n} ${n === 1 ? 'change hasn’t' : 'changes haven’t'} reached the cloud yet and will be lost if you sign out now. Sign out anyway?`,
+  },
+
+  sync: {
+    synced: (_n: number) => 'Synced',
+    syncing: (_n: number) => 'Syncing…',
+    offline: (n: number) => (n ? `Offline · ${n} ${n === 1 ? 'change' : 'changes'} waiting` : 'Offline'),
+    error: (n: number) => (n ? `Couldn’t sync · ${n} waiting, will retry` : 'Couldn’t sync, will retry'),
   },
 
   install: {
@@ -146,6 +156,7 @@ const th: Dict = {
   confirmDeleteCoffee: (coffee, n) => `ลบ "${coffee}" และโน้ตทั้งหมด ${n} ครั้ง?`,
   brews: (n) => `${n} ครั้ง`,
   storageNote: 'ข้อมูลเก็บไว้ในเครื่องนี้ · สำรองไว้เป็นไฟล์ได้',
+  storageNoteCloud: 'บันทึกไว้ในบัญชีแล้ว · ยัง export เป็นไฟล์สำรองได้',
   confirmImport: (sessions, drips) =>
     `นำเข้า ${sessions} กาแฟ / ${drips} โน้ต? ข้อมูลปัจจุบันจะถูกแทนที่`,
   addToHome: 'เพิ่มลงหน้าโฮม',
@@ -228,6 +239,14 @@ const th: Dict = {
     signOut: 'ออกจากระบบ',
     failed: 'เข้าสู่ระบบไม่สำเร็จ ลองใหม่อีกครั้ง',
     unavailable: 'ตอนนี้ใช้ Google sign-in ไม่ได้ ลองเช็คอินเทอร์เน็ตดู',
+    confirmSignOut: (n) => `มี ${n} รายการที่ยังไม่ได้ขึ้น cloud ถ้าออกจากระบบตอนนี้จะหายไป ออกจากระบบเลยไหม?`,
+  },
+
+  sync: {
+    synced: () => 'ซิงค์แล้ว',
+    syncing: () => 'กำลังซิงค์…',
+    offline: (n) => (n ? `ออฟไลน์ · รอส่ง ${n} รายการ` : 'ออฟไลน์'),
+    error: (n) => (n ? `ซิงค์ไม่สำเร็จ · รอส่ง ${n} รายการ จะลองใหม่` : 'ซิงค์ไม่สำเร็จ จะลองใหม่'),
   },
 
   install: {

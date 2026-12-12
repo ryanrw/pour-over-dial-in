@@ -1,11 +1,15 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
+import type { User } from './auth'
 import { prunePhotos } from './photos'
+import { clearKey, entry, localPhotoIds, Outbox, PREFIX, Syncer, type Changes, type SyncState } from './sync'
 import { normalizeData, type AppData, type Drip, type DripInput, type Session, type SessionInput } from './types'
 import { uid } from './utils'
 
-const STORAGE_KEY = 'pour-over-dial-in:v1'
+/** Data of someone not signed in; also where everything lived before accounts existed. */
+export const GUEST_KEY = PREFIX
+const userKey = (userId: string) => `${PREFIX}:user:${userId}`
 
-const emptyData = (): AppData => ({ version: 1, sessions: [], drips: [] })
+export const emptyData = (): AppData => ({ version: 1, sessions: [], drips: [] })
 
 export function isAppData(value: unknown): value is AppData {
   if (!value || typeof value !== 'object') return false
@@ -13,9 +17,9 @@ export function isAppData(value: unknown): value is AppData {
   return v.version === 1 && Array.isArray(v.sessions) && Array.isArray(v.drips)
 }
 
-function load(): AppData {
+export function loadData(key: string): AppData {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = localStorage.getItem(key)
     if (!raw) return emptyData()
     const parsed: unknown = JSON.parse(raw)
     return isAppData(parsed) ? normalizeData(parsed) : emptyData()
@@ -24,12 +28,75 @@ function load(): AppData {
   }
 }
 
-function save(data: AppData) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
-  } catch {
-    // storage full or blocked; keep working in memory
+/**
+ * The working copy for one key. A signed-in user's copy is a cache of the
+ * server plus an outbox; a guest's copy is the only copy.
+ */
+class DataStore {
+  readonly key: string
+  readonly outbox: Outbox | null
+  data: AppData
+  private listeners = new Set<() => void>()
+
+  constructor(key: string, outbox: Outbox | null) {
+    this.key = key
+    this.outbox = outbox
+    this.data = loadData(key)
   }
+
+  commit(next: AppData, changes?: Changes) {
+    this.data = next
+    try {
+      localStorage.setItem(this.key, JSON.stringify(next))
+    } catch {
+      // storage full or blocked; keep working in memory
+    }
+    if (changes) this.outbox?.add(changes)
+    this.listeners.forEach((fn) => fn())
+  }
+
+  subscribe = (fn: () => void) => {
+    this.listeners.add(fn)
+    return () => this.listeners.delete(fn)
+  }
+
+  getSnapshot = () => this.data
+}
+
+interface Account {
+  store: DataStore
+  syncer: Syncer | null
+}
+
+const accounts = new Map<string, Account>()
+
+function account(user: User | null, onExpired: () => void): Account {
+  const key = user ? userKey(user.id) : GUEST_KEY
+  let acc = accounts.get(key)
+  if (!acc) {
+    if (!user) {
+      acc = { store: new DataStore(key, null), syncer: null }
+    } else {
+      const outbox = new Outbox(user.id)
+      const store = new DataStore(key, outbox)
+      acc = { store, syncer: new Syncer(user.id, outbox, (d) => store.commit(d), onExpired) }
+    }
+    accounts.set(key, acc)
+  }
+  return acc
+}
+
+/** Drop everything this device keeps for a user (on sign-out). */
+export function forgetUser(userId: string) {
+  const acc = accounts.get(userKey(userId))
+  acc?.syncer?.outbox.clear()
+  accounts.delete(userKey(userId))
+  for (const key of [userKey(userId), `${PREFIX}:outbox:${userId}`, `${PREFIX}:photos:${userId}`]) clearKey(key)
+}
+
+/** Changes on this device that haven't reached the server yet. */
+export function unsyncedCount(userId: string): number {
+  return accounts.get(userKey(userId))?.syncer?.outbox.size ?? new Outbox(userId).size
 }
 
 /** Most recent of the session's creation and its newest drip. */
@@ -46,57 +113,169 @@ export function sortSessions(data: AppData): Session[] {
   )
 }
 
-export function useAppData() {
-  const [data, setData] = useState<AppData>(load)
+const noSync = () => () => {}
+const SYNC_EVERY_MS = 5 * 60 * 1000
+const PUSH_DELAY_MS = 800
 
-  useEffect(() => save(data), [data])
+export interface SyncStatus {
+  state: SyncState
+  /** changes waiting to be sent */
+  pending: number
+}
+
+export function useAppData(user: User | null, onExpired: () => void) {
+  const { store, syncer } = account(user, onExpired)
+  const data = useSyncExternalStore(store.subscribe, store.getSnapshot)
+
+  const syncState = useSyncExternalStore(syncer?.subscribe ?? noSync, () => syncer?.state ?? 'synced')
+  const pending = useSyncExternalStore(syncer?.outbox.subscribe ?? noSync, () => syncer?.outbox.size ?? 0)
+
+  // sync on open, shortly after each change, when back online or back in the app, and now and then
+  useEffect(() => {
+    if (!syncer) return
+    const run = () => void syncer.run()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const soon = () => {
+      clearTimeout(timer)
+      timer = setTimeout(run, PUSH_DELAY_MS)
+    }
+    const onVisible = () => document.visibilityState === 'visible' && run()
+    run()
+    const unsubscribe = syncer.outbox.subscribe(() => syncer.outbox.size && soon())
+    const interval = setInterval(run, SYNC_EVERY_MS)
+    window.addEventListener('online', run)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      clearTimeout(timer)
+      clearInterval(interval)
+      unsubscribe()
+      window.removeEventListener('online', run)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [syncer])
 
   const photoIds = data.sessions.map((s) => s.photoId).join(',')
   useEffect(() => {
-    prunePhotos(new Set(photoIds.split(',').filter(Boolean))).catch(() => {})
+    const keep = localPhotoIds()
+    if (!keep) return
+    photoIds.split(',').filter(Boolean).forEach((id) => keep.add(id))
+    prunePhotos(keep).catch(() => {})
   }, [photoIds])
 
-  const addSession = useCallback((input: SessionInput): Session => {
-    const session: Session = { ...input, id: uid(), createdAt: Date.now() }
-    setData((d) => ({ ...d, sessions: [...d.sessions, session] }))
-    return session
-  }, [])
+  const addSession = useCallback(
+    (input: SessionInput): Session => {
+      const now = Date.now()
+      const session: Session = { ...input, id: uid(), createdAt: now, updatedAt: now }
+      const d = store.data
+      store.commit({ ...d, sessions: [...d.sessions, session] }, { coffees: [entry(session)] })
+      return session
+    },
+    [store],
+  )
 
-  const updateSession = useCallback((id: string, input: SessionInput) => {
-    setData((d) => ({
-      ...d,
-      sessions: d.sessions.map((s) => (s.id === id ? { ...s, ...input } : s)),
-    }))
-  }, [])
+  const updateSession = useCallback(
+    (id: string, input: SessionInput) => {
+      const d = store.data
+      const old = d.sessions.find((s) => s.id === id)
+      if (!old) return
+      const session: Session = { ...old, ...input, updatedAt: Date.now() }
+      store.commit(
+        { ...d, sessions: d.sessions.map((s) => (s.id === id ? session : s)) },
+        { coffees: [entry(session)] },
+      )
+    },
+    [store],
+  )
 
-  const deleteSession = useCallback((id: string) => {
-    setData((d) => ({
-      ...d,
-      sessions: d.sessions.filter((s) => s.id !== id),
-      drips: d.drips.filter((dr) => dr.sessionId !== id),
-    }))
-  }, [])
+  const deleteSession = useCallback(
+    (id: string) => {
+      const d = store.data
+      const now = Date.now()
+      const session = d.sessions.find((s) => s.id === id)
+      if (!session) return
+      const gone = d.drips.filter((dr) => dr.sessionId === id)
+      store.commit(
+        {
+          ...d,
+          sessions: d.sessions.filter((s) => s.id !== id),
+          drips: d.drips.filter((dr) => dr.sessionId !== id),
+        },
+        {
+          coffees: [entry({ ...session, updatedAt: now }, true)],
+          drips: gone.map((dr) => entry({ ...dr, updatedAt: now }, true)),
+        },
+      )
+    },
+    [store],
+  )
 
-  const addDrip = useCallback((sessionId: string, input: DripInput) => {
-    const drip: Drip = { ...input, id: uid(), sessionId, createdAt: Date.now() }
-    setData((d) => ({ ...d, drips: [...d.drips, drip] }))
-  }, [])
+  const addDrip = useCallback(
+    (sessionId: string, input: DripInput) => {
+      const now = Date.now()
+      const drip: Drip = { ...input, id: uid(), sessionId, createdAt: now, updatedAt: now }
+      const d = store.data
+      store.commit({ ...d, drips: [...d.drips, drip] }, { drips: [entry(drip)] })
+    },
+    [store],
+  )
 
-  const updateDrip = useCallback((id: string, input: DripInput) => {
-    setData((d) => ({
-      ...d,
-      drips: d.drips.map((dr) => (dr.id === id ? { ...dr, ...input } : dr)),
-    }))
-  }, [])
+  const updateDrip = useCallback(
+    (id: string, input: DripInput) => {
+      const d = store.data
+      const old = d.drips.find((dr) => dr.id === id)
+      if (!old) return
+      const drip: Drip = { ...old, ...input, updatedAt: Date.now() }
+      store.commit({ ...d, drips: d.drips.map((dr) => (dr.id === id ? drip : dr)) }, { drips: [entry(drip)] })
+    },
+    [store],
+  )
 
-  const deleteDrip = useCallback((id: string) => {
-    setData((d) => ({ ...d, drips: d.drips.filter((dr) => dr.id !== id) }))
-  }, [])
+  const deleteDrip = useCallback(
+    (id: string) => {
+      const d = store.data
+      const drip = d.drips.find((dr) => dr.id === id)
+      if (!drip) return
+      store.commit(
+        { ...d, drips: d.drips.filter((dr) => dr.id !== id) },
+        { drips: [entry({ ...drip, updatedAt: Date.now() }, true)] },
+      )
+    },
+    [store],
+  )
 
-  const replaceAll = useCallback((next: AppData) => setData(normalizeData(next)), [])
+  /** Import a backup file: it replaces everything, on the server too when signed in. */
+  const replaceAll = useCallback(
+    (raw: AppData) => {
+      const now = Date.now()
+      const next = normalizeData(raw)
+      const d = store.data
+      const keepS = new Set(next.sessions.map((s) => s.id))
+      const keepD = new Set(next.drips.map((dr) => dr.id))
+      // stamp everything with now so the import wins over older server copies
+      next.sessions = next.sessions.map((s) => ({ ...s, updatedAt: now }))
+      next.drips = next.drips.map((dr) => ({ ...dr, updatedAt: now }))
+      store.commit(next, {
+        coffees: [
+          ...d.sessions.filter((s) => !keepS.has(s.id)).map((s) => entry({ ...s, updatedAt: now }, true)),
+          ...next.sessions.map((s) => entry(s)),
+        ],
+        drips: [
+          ...d.drips.filter((dr) => !keepD.has(dr.id)).map((dr) => entry({ ...dr, updatedAt: now }, true)),
+          ...next.drips.map((dr) => entry(dr)),
+        ],
+      })
+    },
+    [store],
+  )
+
+  const syncStatus = useMemo<SyncStatus | null>(
+    () => (syncer ? { state: syncState, pending } : null),
+    [syncer, syncState, pending],
+  )
 
   return {
     data,
+    syncStatus,
     addSession,
     updateSession,
     deleteSession,

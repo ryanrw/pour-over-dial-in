@@ -73,6 +73,25 @@ export function blobToDataUrl(blob: Blob): Promise<string> {
 export const dataUrlToBlob = async (dataUrl: string) => (await fetch(dataUrl)).blob()
 
 const urlCache = new Map<string, string>()
+const missing = new Set<string>()
+
+/** A photo added on another device: download it once and keep it here. */
+async function fetchPhoto(id: string): Promise<Blob | undefined> {
+  if (missing.has(id)) return undefined
+  try {
+    const res = await fetch(`/api/photos/${encodeURIComponent(id)}`)
+    if (!res.ok) {
+      // 401/404 won't fix themselves this session; network errors may
+      missing.add(id)
+      return undefined
+    }
+    const blob = await res.blob()
+    await putPhoto(id, blob).catch(() => {})
+    return blob
+  } catch {
+    return undefined
+  }
+}
 
 /** Object URL for a stored photo, shared between every place that shows it. */
 export function usePhotoUrl(id: string | null): string | null {
@@ -83,6 +102,7 @@ export function usePhotoUrl(id: string | null): string | null {
     if (!id || urlCache.has(id)) return
     let cancelled = false
     getPhoto(id)
+      .then((blob) => blob ?? fetchPhoto(id))
       .then((blob) => {
         if (cancelled || !blob) return
         const url = urlCache.get(id) ?? URL.createObjectURL(blob)

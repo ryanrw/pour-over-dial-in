@@ -1,6 +1,7 @@
 import { useRef, type ChangeEvent } from 'react'
 import type { Auth } from '../auth'
 import { buildBackup, parseBackup, restoreBackup } from '../backup'
+import type { SyncStatus } from '../store'
 import { usePhotoUrl } from '../photos'
 import { sessionSubtitle, sessionTitle, type AppData, type Session } from '../types'
 import { useI18n } from '../i18n'
@@ -15,6 +16,7 @@ interface Props {
   currentId: string | null
   data: AppData
   auth: Auth
+  syncStatus: SyncStatus | null
   onSelect: (id: string) => void
   onNew: () => void
   onClose: () => void
@@ -30,6 +32,7 @@ export function Sidebar({
   currentId,
   data,
   auth,
+  syncStatus,
   onSelect,
   onNew,
   onClose,
@@ -94,13 +97,13 @@ export function Sidebar({
         </nav>
 
         <div className="sidebar-footer">
-          <AccountBox auth={auth} />
+          <AccountBox auth={auth} status={syncStatus ? t.sync[syncStatus.state](syncStatus.pending) : undefined} />
           {onInstallApp && (
             <button type="button" className="btn ghost sm block" onClick={onInstallApp}>
               <PhoneIcon width={16} height={16} /> {t.addToHome}
             </button>
           )}
-          <p>{t.storageNote}</p>
+          <p>{auth.user ? t.storageNoteCloud : t.storageNote}</p>
           <div className="sidebar-footer-actions">
             <button type="button" className="btn ghost sm" onClick={exportData}>
               <DownloadIcon width={16} height={16} /> Export

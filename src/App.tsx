@@ -13,7 +13,7 @@ import { useI18n } from './i18n'
 import { useInstall } from './install'
 import { parseBackup, restoreBackup } from './backup'
 import { putPhoto } from './photos'
-import { sortSessions, useAppData } from './store'
+import { forgetUser, sortSessions, unsyncedCount, useAppData } from './store'
 import { emptyScores, type AppData, type Drip, type DripInput, type Session, type SessionInput, sessionTitle } from './types'
 import { uid } from './utils'
 
@@ -53,7 +53,7 @@ function draftFrom(base: Drip | undefined, keepGrind: boolean): DripInput {
 export default function App() {
   const { t } = useI18n()
   const auth = useAuth()
-  const store = useAppData()
+  const store = useAppData(auth.user, auth.expired)
   const { data } = store
 
   const sessions = useMemo(() => sortSessions(data), [data])
@@ -65,6 +65,18 @@ export default function App() {
   const [sessionEditor, setSessionEditor] = useState<SessionEditor | null>(null)
   const [dripEditor, setDripEditor] = useState<DripEditor | null>(null)
   const install = useInstall()
+
+  const signOut = async () => {
+    const user = auth.user
+    if (!user) return
+    const unsynced = unsyncedCount(user.id)
+    if (unsynced && !confirm(t.account.confirmSignOut(unsynced))) return
+    await auth.signOut()
+    // don't leave this account's notes on a device someone else may use next
+    forgetUser(user.id)
+    setSelectedId(null)
+  }
+  const account = { ...auth, signOut }
 
   // never stack the install popup on top of a form
   const installPrompt = install.open && !sessionEditor && !dripEditor && (
@@ -186,7 +198,7 @@ export default function App() {
           </button>
         </div>
         <ImportLink onImport={store.replaceAll} />
-        <AccountBox auth={auth} />
+        <AccountBox auth={account} />
         {installPrompt}
       </main>
     )
@@ -209,7 +221,8 @@ export default function App() {
         dripCounts={dripCounts}
         currentId={current.id}
         data={data}
-        auth={auth}
+        auth={account}
+        syncStatus={store.syncStatus}
         onSelect={selectSession}
         onNew={openNewSession}
         onClose={() => setSidebarOpen(false)}

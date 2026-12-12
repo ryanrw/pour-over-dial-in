@@ -8,6 +8,8 @@ export type Scores = Record<ScoreKey, number | null>
 export interface Session {
   id: string
   createdAt: number
+  /** last edit, ms; decides which copy wins when syncing */
+  updatedAt: number
   /** free-form name, e.g. roaster + lot; may be empty when the bean details say enough */
   coffee: string
   origin: string
@@ -22,13 +24,14 @@ export interface Session {
   waterTds: number | null
 }
 
-export type SessionInput = Omit<Session, 'id' | 'createdAt'>
+export type SessionInput = Omit<Session, 'id' | 'createdAt' | 'updatedAt'>
 
 /** A single brew within a session. */
 export interface Drip {
   id: string
   sessionId: string
   createdAt: number
+  updatedAt: number
   /** grams of coffee */
   dose: number | null
   /** the X in 1:X */
@@ -47,7 +50,7 @@ export interface Drip {
   adjustment: string
 }
 
-export type DripInput = Omit<Drip, 'id' | 'sessionId' | 'createdAt'>
+export type DripInput = Omit<Drip, 'id' | 'sessionId' | 'createdAt' | 'updatedAt'>
 
 export interface AppData {
   version: 1
@@ -78,8 +81,13 @@ export function normalizeData(data: AppData): AppData {
       variety: s.variety ?? '',
       process: s.process ?? '',
       photoId: s.photoId ?? null,
+      updatedAt: s.updatedAt ?? s.createdAt,
     })),
-    drips: data.drips.map((d) => ({ ...d, scores: { ...emptyScores(), ...d.scores } })),
+    drips: data.drips.map((d) => ({
+      ...d,
+      scores: { ...emptyScores(), ...d.scores },
+      updatedAt: d.updatedAt ?? d.createdAt,
+    })),
   }
 }
 
