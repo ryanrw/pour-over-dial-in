@@ -101,6 +101,13 @@ export const en = {
     aftertaste: 'After',
   } satisfies Record<ScoreKey, string>,
 
+  account: {
+    pitch: 'Sign in to keep your notes in the cloud and open them on any device.',
+    signOut: 'Sign out',
+    failed: 'Couldn’t sign in. Please try again.',
+    unavailable: 'Google sign-in isn’t available right now. Check your connection.',
+  },
+
   install: {
     title: 'Add to Home Screen',
     pitch: 'Open it straight from your home screen, full screen like an app.',
@@ -214,6 +221,13 @@ const th: Dict = {
     body: 'บอดี้',
     bitterness: 'ขม',
     aftertaste: 'รสค้าง',
+  },
+
+  account: {
+    pitch: 'เข้าสู่ระบบเพื่อเก็บโน้ตไว้บน cloud และเปิดดูได้จากทุกเครื่อง',
+    signOut: 'ออกจากระบบ',
+    failed: 'เข้าสู่ระบบไม่สำเร็จ ลองใหม่อีกครั้ง',
+    unavailable: 'ตอนนี้ใช้ Google sign-in ไม่ได้ ลองเช็คอินเทอร์เน็ตดู',
   },
 
   install: {

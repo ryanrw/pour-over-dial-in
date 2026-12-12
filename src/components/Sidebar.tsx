@@ -1,9 +1,11 @@
 import { useRef, type ChangeEvent } from 'react'
+import type { Auth } from '../auth'
 import { buildBackup, parseBackup, restoreBackup } from '../backup'
 import { usePhotoUrl } from '../photos'
 import { sessionSubtitle, sessionTitle, type AppData, type Session } from '../types'
 import { useI18n } from '../i18n'
 import { CloseIcon, DownloadIcon, DripperIcon, PhoneIcon, PlusIcon, UploadIcon } from './Icons'
+import { AccountBox } from './AccountBox'
 import { LangSwitch } from './LangSwitch'
 
 interface Props {
@@ -12,6 +14,7 @@ interface Props {
   dripCounts: Map<string, number>
   currentId: string | null
   data: AppData
+  auth: Auth
   onSelect: (id: string) => void
   onNew: () => void
   onClose: () => void
@@ -26,6 +29,7 @@ export function Sidebar({
   dripCounts,
   currentId,
   data,
+  auth,
   onSelect,
   onNew,
   onClose,
@@ -90,6 +94,7 @@ export function Sidebar({
         </nav>
 
         <div className="sidebar-footer">
+          <AccountBox auth={auth} />
           {onInstallApp && (
             <button type="button" className="btn ghost sm block" onClick={onInstallApp}>
               <PhoneIcon width={16} height={16} /> {t.addToHome}

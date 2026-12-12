@@ -1,4 +1,6 @@
 import { useMemo, useState } from 'react'
+import { useAuth } from './auth'
+import { AccountBox } from './components/AccountBox'
 import { DripForm } from './components/DripForm'
 import { DripperIcon, MenuIcon } from './components/Icons'
 import { InstallPrompt } from './components/InstallPrompt'
@@ -50,6 +52,7 @@ function draftFrom(base: Drip | undefined, keepGrind: boolean): DripInput {
 
 export default function App() {
   const { t } = useI18n()
+  const auth = useAuth()
   const store = useAppData()
   const { data } = store
 
@@ -183,6 +186,7 @@ export default function App() {
           </button>
         </div>
         <ImportLink onImport={store.replaceAll} />
+        <AccountBox auth={auth} />
         {installPrompt}
       </main>
     )
@@ -205,6 +209,7 @@ export default function App() {
         dripCounts={dripCounts}
         currentId={current.id}
         data={data}
+        auth={auth}
         onSelect={selectSession}
         onNew={openNewSession}
         onClose={() => setSidebarOpen(false)}
