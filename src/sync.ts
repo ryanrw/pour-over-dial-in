@@ -189,13 +189,17 @@ export class Syncer {
     const sent = this.outbox.snapshot()
     const coffees = Object.values(sent.coffees)
     const drips = Object.values(sent.drips)
+    let photoFailed = false
     if (coffees.length || drips.length) {
-      await this.uploadPhotos(coffees)
+      const waiting = await this.uploadPhotos(coffees)
+      photoFailed = waiting.size > 0
       await call('/api/sync', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ coffees, drips }),
       })
+      // a coffee whose photo didn't make it stays queued, so the photo is retried next time
+      for (const id of waiting) delete sent.coffees[id]
       this.outbox.ack(sent)
     }
 
@@ -205,23 +209,35 @@ export class Syncer {
     writeJson(this.knownPhotosKey, server.photos)
     // read the outbox again: edits made while we were waiting must survive
     this.apply(overlay(server, this.outbox.snapshot()))
+    if (photoFailed) throw new Error('photo upload failed')
   }
 
-  /** Photos go up before the coffees that point at them. */
-  private async uploadPhotos(coffees: Entry[]) {
+  /**
+   * Photos go up before the coffees that point at them. A failed photo doesn't
+   * hold back the notes: returns the ids of coffees whose photo is still waiting.
+   */
+  private async uploadPhotos(coffees: Entry[]): Promise<Set<string>> {
+    const waiting = new Set<string>()
     for (const e of coffees) {
       const photoId = !e.deleted && (e.data as Session).photoId
       if (!photoId || this.knownPhotos.has(photoId)) continue
       const blob = await getPhoto(photoId).catch(() => undefined)
       if (!blob) continue // never on this device, so it came from the server
-      await call(`/api/photos/${encodeURIComponent(photoId)}`, {
-        method: 'PUT',
-        headers: { 'content-type': blob.type || 'image/jpeg' },
-        body: blob,
-      })
+      try {
+        await call(`/api/photos/${encodeURIComponent(photoId)}`, {
+          method: 'PUT',
+          headers: { 'content-type': blob.type || 'image/jpeg' },
+          body: blob,
+        })
+      } catch (err) {
+        if (err instanceof AuthExpired || err instanceof TypeError) throw err // signed out / offline
+        waiting.add(e.id)
+        continue
+      }
       this.knownPhotos.add(photoId)
       writeJson(this.knownPhotosKey, [...this.knownPhotos])
     }
+    return waiting
   }
 }
 
