@@ -2,7 +2,15 @@ import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
 import type { User } from './auth'
 import { prunePhotos } from './photos'
 import { clearKey, entry, localPhotoIds, Outbox, PREFIX, Syncer, type Changes, type SyncState } from './sync'
-import { normalizeData, type AppData, type Drip, type DripInput, type Session, type SessionInput } from './types'
+import {
+  BREW_STYLES,
+  normalizeData,
+  type AppData,
+  type Drip,
+  type DripInput,
+  type Session,
+  type SessionInput,
+} from './types'
 import { uid } from './utils'
 
 /** Data of someone not signed in; also where everything lived before accounts existed. */
@@ -151,6 +159,24 @@ export function sortSessions(data: AppData): Session[] {
   )
 }
 
+/**
+ * The coffee with its best-of-bag stars brought in line with `drip`: it holds
+ * the star of its own style when starred, and no other. Null when nothing changes.
+ */
+function restar(session: Session | undefined, drip: Drip, starred: boolean): Session | null {
+  if (!session) return null
+  const best = { ...session.best }
+  for (const style of BREW_STYLES) {
+    if (best[style] === drip.id && !(starred && style === drip.style)) delete best[style]
+  }
+  if (starred) best[drip.style] = drip.id
+  if (BREW_STYLES.every((style) => best[style] === session.best[style])) return null
+  return { ...session, best, updatedAt: Date.now() }
+}
+
+const replaceSession = (sessions: Session[], next: Session | null) =>
+  next ? sessions.map((s) => (s.id === next.id ? next : s)) : sessions
+
 const noSync = () => () => {}
 const SYNC_EVERY_MS = 5 * 60 * 1000
 const PUSH_DELAY_MS = 800
@@ -203,7 +229,7 @@ export function useAppData(user: User | null, onExpired: () => void) {
   const addSession = useCallback(
     (input: SessionInput): Session => {
       const now = Date.now()
-      const session: Session = { ...input, id: uid(), createdAt: now, updatedAt: now }
+      const session: Session = { ...input, id: uid(), createdAt: now, updatedAt: now, best: {} }
       const d = store.data
       store.commit({ ...d, sessions: [...d.sessions, session] }, { coffees: [entry(session)] })
       return session
@@ -247,23 +273,36 @@ export function useAppData(user: User | null, onExpired: () => void) {
     [store],
   )
 
+  /** `starred` gives the drip the best-of-bag star of its style, or takes it away. */
   const addDrip = useCallback(
-    (sessionId: string, input: DripInput) => {
+    (sessionId: string, input: DripInput, starred: boolean) => {
       const now = Date.now()
       const drip: Drip = { ...input, id: uid(), sessionId, createdAt: now, updatedAt: now }
       const d = store.data
-      store.commit({ ...d, drips: [...d.drips, drip] }, { drips: [entry(drip)] })
+      const session = restar(d.sessions.find((s) => s.id === sessionId), drip, starred)
+      store.commit(
+        { ...d, sessions: replaceSession(d.sessions, session), drips: [...d.drips, drip] },
+        { coffees: session ? [entry(session)] : [], drips: [entry(drip)] },
+      )
     },
     [store],
   )
 
   const updateDrip = useCallback(
-    (id: string, input: DripInput) => {
+    (id: string, input: DripInput, starred: boolean) => {
       const d = store.data
       const old = d.drips.find((dr) => dr.id === id)
       if (!old) return
       const drip: Drip = { ...old, ...input, updatedAt: Date.now() }
-      store.commit({ ...d, drips: d.drips.map((dr) => (dr.id === id ? drip : dr)) }, { drips: [entry(drip)] })
+      const session = restar(d.sessions.find((s) => s.id === drip.sessionId), drip, starred)
+      store.commit(
+        {
+          ...d,
+          sessions: replaceSession(d.sessions, session),
+          drips: d.drips.map((dr) => (dr.id === id ? drip : dr)),
+        },
+        { coffees: session ? [entry(session)] : [], drips: [entry(drip)] },
+      )
     },
     [store],
   )
@@ -273,9 +312,17 @@ export function useAppData(user: User | null, onExpired: () => void) {
       const d = store.data
       const drip = d.drips.find((dr) => dr.id === id)
       if (!drip) return
+      const session = restar(d.sessions.find((s) => s.id === drip.sessionId), drip, false)
       store.commit(
-        { ...d, drips: d.drips.filter((dr) => dr.id !== id) },
-        { drips: [entry({ ...drip, updatedAt: Date.now() }, true)] },
+        {
+          ...d,
+          sessions: replaceSession(d.sessions, session),
+          drips: d.drips.filter((dr) => dr.id !== id),
+        },
+        {
+          coffees: session ? [entry(session)] : [],
+          drips: [entry({ ...drip, updatedAt: Date.now() }, true)],
+        },
       )
     },
     [store],

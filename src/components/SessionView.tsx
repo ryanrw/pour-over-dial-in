@@ -1,8 +1,9 @@
 import { useI18n } from '../i18n'
 import { useState } from 'react'
 import { usePhotoUrl } from '../photos'
-import { sessionSubtitle, sessionTitle, type Drip, type Session } from '../types'
+import { BREW_STYLES, sessionSubtitle, sessionTitle, type BrewStyle, type Drip, type Session } from '../types'
 import { DripCard } from './DripCard'
+import { Segmented } from './Fields'
 import { EditIcon, PlusIcon, TrashIcon } from './Icons'
 import { Modal } from './Modal'
 
@@ -29,6 +30,7 @@ export function SessionView({
   const { t } = useI18n()
   const photoUrl = usePhotoUrl(session.photoId)
   const [photoOpen, setPhotoOpen] = useState(false)
+  const [filter, setFilter] = useState<BrewStyle | 'all'>('all')
   const beans = sessionSubtitle(session)
   const details = [
     { label: t.dripper, value: session.dripper },
@@ -80,15 +82,53 @@ export function SessionView({
         {t.newNote}
       </button>
 
+      {drips.length > 0 && (
+        <div className="style-filter">
+          <Segmented
+            label={t.styleLabel}
+            options={[
+              { value: 'all' as const, label: t.allStyles },
+              ...BREW_STYLES.map((s) => ({ value: s, label: t.style[s] })),
+            ]}
+            value={filter}
+            onChange={setFilter}
+          />
+          <div className="best-boxes">
+            {(filter === 'all' ? BREW_STYLES : [filter]).map((style) => {
+              const i = drips.findIndex((d) => d.id === session.best[style])
+              const best = drips[i]
+              const facts = best
+                ? [
+                    `#${i + 1}`,
+                    best.ratio != null && `1:${best.ratio}`,
+                    best.grind && `${t.chip.grind} ${best.grind}`,
+                    best.temp != null && `${best.temp}°C`,
+                  ]
+                : [t.bestNone]
+              return (
+                <div key={style} className={`best-box ${style} ${best ? '' : 'empty'}`}>
+                  <span className="best-box-title">{`★ ${t.best} · ${t.style[style]}`}</span>
+                  <span>{facts.filter(Boolean).join(' · ')}</span>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
       <div className="drip-list">
         {drips
-          .map((drip, i) => (
+          .map((drip, i) => ({ drip, i }))
+          .filter(({ drip }) => filter === 'all' || drip.style === filter)
+          .map(({ drip, i }) => (
             <DripCard
               key={drip.id}
               drip={drip}
               index={i + 1}
-              previous={drips[i - 1]}
+              // compare with the last brew of the same style: hot and iced recipes differ on purpose
+              previous={drips.findLast((d, j) => j < i && d.style === drip.style)}
               isLatest={i === drips.length - 1}
+              starred={session.best[drip.style] === drip.id}
               onEdit={() => onEditDrip(drip)}
               onUseAsBase={() => onNewDrip(drip)}
               onDelete={() => onDeleteDrip(drip)}

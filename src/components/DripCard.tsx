@@ -1,13 +1,16 @@
-import { useI18n } from '../i18n'
-import { SCORE_KEYS, type Drip } from '../types'
+import { useI18n, type Dict } from '../i18n'
+import { JAR_KEYS, LEVEL_KEYS, type Drip, type FlavorNote, type Flaw } from '../types'
+import { signed } from '../utils'
 import { CopyIcon, EditIcon, TrashIcon } from './Icons'
 
 interface Props {
   drip: Drip
   index: number
-  /** the brew right before this one, to highlight what was changed */
+  /** the brew of the same style right before this one, to highlight what was changed */
   previous?: Drip
   isLatest: boolean
+  /** best of the bag for its style */
+  starred: boolean
   onEdit: () => void
   onUseAsBase: () => void
   onDelete: () => void
@@ -19,7 +22,7 @@ interface Param {
   value: string
 }
 
-function params(d: Drip, label: ReturnType<typeof useI18n>['t']['chip']): Param[] {
+function params(d: Drip, label: Dict['chip']): Param[] {
   const list: Param[] = [
     { key: 'dose', label: label.dose, value: d.dose != null ? `${d.dose}g` : '' },
     { key: 'ratio', label: label.ratio, value: d.ratio != null ? `1:${d.ratio}` : '' },
@@ -31,19 +34,27 @@ function params(d: Drip, label: ReturnType<typeof useI18n>['t']['chip']): Param[
   return list.filter((p) => p.value)
 }
 
-export function DripCard({ drip, index, previous, isLatest, onEdit, onUseAsBase, onDelete }: Props) {
+export function DripCard({ drip, index, previous, isLatest, starred, onEdit, onUseAsBase, onDelete }: Props) {
   const { t, formatDateTime } = useI18n()
-  const hasScores = SCORE_KEYS.some((k) => drip.scores[k] != null)
+  const ev = drip.evaluation
+  const jars = JAR_KEYS.filter((k) => ev[k] != null)
+  const levels = LEVEL_KEYS.filter((k) => ev[k] != null)
   const recipeChanged = previous != null && previous.recipe !== drip.recipe
 
   return (
-    <article className="drip-card">
+    <article className={`drip-card ${starred ? `starred ${drip.style}` : ''}`}>
       <header className="drip-header">
         <div>
           <span className="drip-index">#{index}</span>
+          <span className={`style-tag ${drip.style}`}>{t.style[drip.style]}</span>
           <time className="drip-time">{formatDateTime(drip.createdAt)}</time>
         </div>
         <div className="drip-actions">
+          {(ev.liking || starred) && (
+            <span className={`liking-badge ${ev.liking ?? ''}`} title={starred ? t.best : undefined}>
+              {[ev.liking && t.liking[ev.liking], starred && '★'].filter(Boolean).join(' ')}
+            </span>
+          )}
           {!isLatest && (
             <button
               type="button"
@@ -80,24 +91,45 @@ export function DripCard({ drip, index, previous, isLatest, onEdit, onUseAsBase,
         <p className={`drip-recipe ${recipeChanged ? 'changed' : ''}`}>{drip.recipe}</p>
       )}
 
-      {(hasScores || drip.dry) && (
-        <div className="score-tiles">
-          {SCORE_KEYS.map((k) => {
-            const v = drip.scores[k]
+      {(jars.length > 0 || levels.length > 0) && (
+        <div className="balance">
+          {jars.map((k) => {
+            const v = ev[k] ?? 0
             return (
-              <div key={k} className="score-tile">
-                <span className="score-value">{v ?? '–'}</span>
-                <span className="score-label">{t.scoresShort[k]}</span>
-                <span className="score-bar">
-                  <span style={{ width: `${((v ?? 0) / 4) * 100}%` }} />
+              <div key={k} className="balance-row">
+                <span className="balance-label">{t.scoresShort[k]}</span>
+                <Track count={5} isOn={(i) => i - 2 === v} mid={2} />
+                <span className={`balance-value ${v ? 'off' : ''}`}>
+                  {v ? `${signed(v)} ${t.jarOff[k][v < 0 ? 0 : 1]}` : t.justRight}
                 </span>
               </div>
             )
           })}
-          <div className={`score-tile dry ${drip.dry ? 'is-dry' : ''}`}>
-            <span className="score-value">{drip.dry ? t.yes : t.no}</span>
-            <span className="score-label">{t.dry}</span>
-          </div>
+          {levels.map((k) => {
+            const v = ev[k] ?? 0
+            return (
+              <div key={k} className="balance-row">
+                <span className="balance-label">{t.scoresShort[k]}</span>
+                <Track count={3} isOn={(i) => i <= v} />
+                <span className="balance-value">{t.levels[k][v]}</span>
+              </div>
+            )
+          })}
+        </div>
+      )}
+
+      {(ev.notes.length > 0 || ev.flaws.length > 0) && (
+        <div className="tags">
+          {ev.notes.map((n) => (
+            <span key={n} className="tag">
+              {t.flavorNotes[n as FlavorNote] ?? n}
+            </span>
+          ))}
+          {ev.flaws.map((f) => (
+            <span key={f} className="tag flaw">
+              {t.flaws[f as Flaw] ?? f}
+            </span>
+          ))}
         </div>
       )}
 
@@ -114,5 +146,16 @@ export function DripCard({ drip, index, previous, isLatest, onEdit, onUseAsBase,
         </div>
       )}
     </article>
+  )
+}
+
+/** A small segmented bar showing where a rating sits. */
+function Track({ count, isOn, mid }: { count: number; isOn: (i: number) => boolean; mid?: number }) {
+  return (
+    <span className="track" aria-hidden="true">
+      {Array.from({ length: count }, (_, i) => (
+        <span key={i} className={isOn(i) ? 'on' : i === mid ? 'mid' : ''} />
+      ))}
+    </span>
   )
 }

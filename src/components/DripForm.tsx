@@ -1,15 +1,34 @@
 import { useState, type FormEvent } from 'react'
 import { useI18n } from '../i18n'
-import { SCORE_KEYS, type DripInput, type Scores } from '../types'
-import { normalizeTime, numToStr, parseNum, round1 } from '../utils'
-import { Field, ScoreInput, Switch, TextArea } from './Fields'
+import {
+  BREW_STYLES,
+  FLAVOR_NOTES,
+  FLAWS,
+  JAR_KEYS,
+  LEVEL_KEYS,
+  LIKINGS,
+  type BrewStyle,
+  type DripInput,
+  type Evaluation,
+  type Jar,
+  type Level,
+} from '../types'
+import { normalizeTime, numToStr, parseNum, round1, signed } from '../utils'
+import { ChipPicker, Choice, Field, Segmented, TextArea } from './Fields'
+
+/** Where a new note starts for each style: the last brew of that style. */
+export type DripStarts = Partial<Record<BrewStyle, { draft: DripInput; adjustment: string }>>
 
 interface Props {
   id: string
   initial: DripInput
-  /** "next time try..." note from the previous brew, shown as a reminder */
-  previousAdjustment?: string
-  onSubmit: (input: DripInput) => void
+  /** new notes only: switching hot/iced loads that style's last brew and its "next time try..." note */
+  starts?: DripStarts
+  /** # of another drip holding each style's best-of-bag star */
+  otherStars: Partial<Record<BrewStyle, number>>
+  /** whether this drip holds the star of its style */
+  starred: boolean
+  onSubmit: (input: DripInput, starred: boolean) => void
 }
 
 const calcWater = (dose: string, ratio: string): number | null => {
@@ -18,8 +37,12 @@ const calcWater = (dose: string, ratio: string): number | null => {
   return d != null && r != null ? round1(d * r) : null
 }
 
-export function DripForm({ id, initial, previousAdjustment, onSubmit }: Props) {
+const JAR_VALUES: Jar[] = [-2, -1, 0, 1, 2]
+const LEVEL_VALUES: Level[] = [0, 1, 2]
+
+export function DripForm({ id, initial, starts, otherStars, starred: initialStarred, onSubmit }: Props) {
   const { t, en, lang } = useI18n()
+  const [style, setStyle] = useState(initial.style)
   const [dose, setDose] = useState(numToStr(initial.dose))
   const [ratio, setRatio] = useState(numToStr(initial.ratio))
   const [water, setWater] = useState(numToStr(initial.water))
@@ -31,10 +54,40 @@ export function DripForm({ id, initial, previousAdjustment, onSubmit }: Props) {
   const [temp, setTemp] = useState(numToStr(initial.temp))
   const [recipe, setRecipe] = useState(initial.recipe)
   const [finishTime, setFinishTime] = useState(initial.finishTime)
-  const [scores, setScores] = useState<Scores>(initial.scores)
-  const [dry, setDry] = useState(initial.dry)
+  const [evaluation, setEvaluation] = useState<Evaluation>(initial.evaluation)
+  const [starred, setStarred] = useState(initialStarred)
   const [comment, setComment] = useState(initial.comment)
   const [adjustment, setAdjustment] = useState(initial.adjustment)
+
+  const previousAdjustment = starts?.[style]?.adjustment
+  const sub = (text: string) => (lang === 'th' ? text : undefined)
+
+  const changeStyle = (next: BrewStyle) => {
+    setStyle(next)
+    // a star belongs to one style: switching away drops it, switching back restores it
+    setStarred(initialStarred && next === initial.style)
+    const draft = starts?.[next]?.draft
+    if (!draft) return
+    setDose(numToStr(draft.dose))
+    setRatio(numToStr(draft.ratio))
+    setWater(numToStr(draft.water))
+    setWaterAuto(draft.water == null || draft.water === calcWater(numToStr(draft.dose), numToStr(draft.ratio)))
+    setGrind(draft.grind)
+    setTemp(numToStr(draft.temp))
+    setRecipe(draft.recipe)
+    setFinishTime(draft.finishTime)
+  }
+
+  const rate = <K extends keyof Evaluation>(key: K, value: Evaluation[K]) =>
+    setEvaluation((e) => ({ ...e, [key]: value }))
+
+  const styleName = t.style[style]
+  const otherStar = otherStars[style]
+  const starLabel = starred
+    ? t.bestStarred(styleName)
+    : otherStar
+      ? t.bestMove(styleName, otherStar)
+      : t.bestStar(styleName)
 
   const computed = calcWater(dose, ratio)
 
@@ -56,23 +109,36 @@ export function DripForm({ id, initial, previousAdjustment, onSubmit }: Props) {
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    onSubmit({
-      dose: parseNum(dose),
-      ratio: parseNum(ratio),
-      water: parseNum(water),
-      grind: grind.trim(),
-      temp: parseNum(temp),
-      recipe: recipe.trim(),
-      finishTime: normalizeTime(finishTime),
-      scores,
-      dry,
-      comment: comment.trim(),
-      adjustment: adjustment.trim(),
-    })
+    onSubmit(
+      {
+        style,
+        dose: parseNum(dose),
+        ratio: parseNum(ratio),
+        water: parseNum(water),
+        grind: grind.trim(),
+        temp: parseNum(temp),
+        recipe: recipe.trim(),
+        finishTime: normalizeTime(finishTime),
+        evaluation,
+        comment: comment.trim(),
+        adjustment: adjustment.trim(),
+      },
+      starred,
+    )
   }
 
   return (
     <form id={id} className="form-stack" onSubmit={submit}>
+      <div className="field">
+        <span className="field-label">{t.styleLabel}</span>
+        <Segmented
+          label={t.styleLabel}
+          options={BREW_STYLES.map((s) => ({ value: s, label: t.style[s] }))}
+          value={style}
+          onChange={changeStyle}
+        />
+      </div>
+
       {previousAdjustment && (
         <div className="reminder">
           <span className="reminder-label">{t.lastTimeAdjust}</span>
@@ -141,19 +207,73 @@ export function DripForm({ id, initial, previousAdjustment, onSubmit }: Props) {
       />
 
       <section className="form-section">
-        <h3>{t.evaluation}</h3>
-        <div className="score-list">
-          {SCORE_KEYS.map((key) => (
-            <ScoreInput
+        <h3>
+          {t.balance} <small>{t.balanceHint}</small>
+        </h3>
+        {JAR_KEYS.map((key) => (
+          <Choice
+            key={key}
+            label={t.scores[key]}
+            sublabel={sub(en.scores[key])}
+            options={JAR_VALUES.map((v) => ({ value: v, label: v === 0 ? t.justRight : signed(v) }))}
+            value={evaluation[key]}
+            onChange={(v) => rate(key, v)}
+            ends={t.jarEnds[key]}
+          />
+        ))}
+        <div className="choice-group">
+          <p className="choice-group-label">{t.moreIsBetter}</p>
+          {LEVEL_KEYS.map((key) => (
+            <Choice
               key={key}
               label={t.scores[key]}
-              sublabel={lang === 'th' ? en.scores[key] : undefined}
-              value={scores[key]}
-              onChange={(v) => setScores((s) => ({ ...s, [key]: v }))}
+              sublabel={sub(en.scores[key])}
+              options={LEVEL_VALUES.map((v) => ({ value: v, label: t.levels[key][v] }))}
+              value={evaluation[key]}
+              onChange={(v) => rate(key, v)}
+              hint={key === 'aftertaste' ? t.aftertasteHint : undefined}
             />
           ))}
-          <Switch label={t.dry} checked={dry} onChange={setDry} />
         </div>
+      </section>
+
+      <section className="form-section">
+        <h3>{t.likingTitle}</h3>
+        <Choice
+          className="liking"
+          label={t.likingTitle}
+          options={LIKINGS.map((v) => ({ value: v, label: t.liking[v] }))}
+          value={evaluation.liking}
+          onChange={(v) => rate('liking', v)}
+        />
+        <button
+          type="button"
+          className={`star-btn ${starred ? 'on' : ''}`}
+          aria-pressed={starred}
+          onClick={() => setStarred(!starred)}
+        >
+          {starLabel}
+        </button>
+      </section>
+
+      <section className="form-section">
+        <h3>
+          {t.notesTitle} <small>{t.notesHint}</small>
+        </h3>
+        <ChipPicker
+          label={t.notesTitle}
+          options={FLAVOR_NOTES.map((v) => ({ value: v, label: t.flavorNotes[v] }))}
+          value={evaluation.notes}
+          onChange={(v) => rate('notes', v)}
+        />
+        <h3>{t.flawsTitle}</h3>
+        <ChipPicker
+          label={t.flawsTitle}
+          tone="flaw"
+          options={FLAWS.map((v) => ({ value: v, label: t.flaws[v] }))}
+          value={evaluation.flaws}
+          onChange={(v) => rate('flaws', v)}
+        />
       </section>
 
       <TextArea
