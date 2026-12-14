@@ -17,6 +17,7 @@ import { putPhoto } from './photos'
 import { forgetUser, guestData, moveGuestDataTo, sortSessions, unsyncedCount, useAppData } from './store'
 import {
   BREW_STYLES,
+  bestOf,
   emptyEvaluation,
   sessionTitle,
   type AppData,
@@ -195,10 +196,9 @@ export default function App() {
   /** # of the drip holding each style's star, other than the one being edited */
   const otherStars = (editingId?: string) => {
     const stars: Partial<Record<BrewStyle, number>> = {}
-    if (!current) return stars
     for (const style of BREW_STYLES) {
-      const i = currentDrips.findIndex((d) => d.id === current.best[style])
-      if (i >= 0 && currentDrips[i].id !== editingId) stars[style] = i + 1
+      const best = bestOf(currentDrips, style)
+      if (best && best.id !== editingId) stars[style] = currentDrips.indexOf(best) + 1
     }
     return stars
   }
@@ -288,6 +288,8 @@ export default function App() {
 
       <main className="main">
         <SessionView
+          // a fresh view per coffee, so the hot/iced filter doesn't carry over
+          key={current.id}
           session={current}
           drips={currentDrips}
           onEditSession={() => setSessionEditor({ mode: 'edit', session: current })}
@@ -334,7 +336,9 @@ export default function App() {
             initial={dripEditor.mode === 'new' ? dripEditor.initial : dripEditor.drip}
             starts={dripEditor.mode === 'new' ? dripEditor.starts : undefined}
             otherStars={otherStars(dripEditor.mode === 'edit' ? dripEditor.drip.id : undefined)}
-            starred={dripEditor.mode === 'edit' && current.best[dripEditor.drip.style] === dripEditor.drip.id}
+            starred={
+              dripEditor.mode === 'edit' && bestOf(currentDrips, dripEditor.drip.style)?.id === dripEditor.drip.id
+            }
             onSubmit={saveDrip}
           />
         </Modal>

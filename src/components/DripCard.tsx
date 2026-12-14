@@ -1,5 +1,5 @@
 import { useI18n, type Dict } from '../i18n'
-import { JAR_KEYS, LEVEL_KEYS, type Drip, type FlavorNote, type Flaw } from '../types'
+import { JAR_KEYS, LESS_KEYS, MORE_KEYS, type Drip, type FlavorNote, type Flaw } from '../types'
 import { signed } from '../utils'
 import { CopyIcon, EditIcon, TrashIcon } from './Icons'
 
@@ -38,7 +38,7 @@ export function DripCard({ drip, index, previous, isLatest, starred, onEdit, onU
   const { t, formatDateTime } = useI18n()
   const ev = drip.evaluation
   const jars = JAR_KEYS.filter((k) => ev[k] != null)
-  const levels = LEVEL_KEYS.filter((k) => ev[k] != null)
+  const levels = [...LESS_KEYS, ...MORE_KEYS].filter((k) => ev[k] != null)
   const recipeChanged = previous != null && previous.recipe !== drip.recipe
 
   return (
@@ -107,11 +107,14 @@ export function DripCard({ drip, index, previous, isLatest, starred, onEdit, onU
           })}
           {levels.map((k) => {
             const v = ev[k] ?? 0
+            // where less is better, any amount is off
+            const off = k === 'bitterness' && v > 0
             return (
               <div key={k} className="balance-row">
                 <span className="balance-label">{t.scoresShort[k]}</span>
-                <Track count={3} isOn={(i) => i <= v} />
-                <span className="balance-value">{t.levels[k][v]}</span>
+                {/* none / a little / a lot: empty, half, full */}
+                <Track count={2} isOn={(i) => i < v} />
+                <span className={`balance-value ${off ? 'off' : ''}`}>{t.levels[k][v]}</span>
               </div>
             )
           })}

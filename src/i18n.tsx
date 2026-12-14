@@ -88,17 +88,17 @@ export const en = {
   justRight: 'Just right',
   jarEnds: {
     acidity: ['Flat, dull', 'Sharp, sour'],
-    bitterness: ['No structure', 'Harsh bitter'],
     body: ['Thin, watery', 'Heavy, muddy'],
   } satisfies Record<JarKey, [string, string]>,
   /** short "too little / too much" words for a drip card, e.g. "+1 too sour" */
   jarOff: {
     acidity: ['flat', 'too sour'],
-    bitterness: ['no structure', 'too bitter'],
     body: ['thin', 'heavy'],
   } satisfies Record<JarKey, [string, string]>,
+  lessIsBetter: 'Less is better',
   moreIsBetter: 'More is better',
   levels: {
+    bitterness: ['None', 'A little', 'A lot'],
     sweetness: ['None', 'A little', 'Clear'],
     aftertaste: ['None', 'Short', 'Long'],
   } satisfies Record<LevelKey, [string, string, string]>,
@@ -278,16 +278,16 @@ const th: Dict = {
   justRight: 'พอดี',
   jarEnds: {
     acidity: ['แบน ไม่สดชื่น', 'เปรี้ยวแหลม'],
-    bitterness: ['ไม่มีโครง', 'ขมติดคอ'],
     body: ['บาง เหมือนน้ำ', 'หนัก ขุ่น'],
   },
   jarOff: {
     acidity: ['แบน', 'เปรี้ยวไป'],
-    bitterness: ['ไม่มีโครง', 'ขมไป'],
     body: ['บาง', 'หนักไป'],
   },
+  lessIsBetter: 'ยิ่งน้อยยิ่งดี',
   moreIsBetter: 'ยิ่งมากยิ่งดี',
   levels: {
+    bitterness: ['ไม่ขม', 'ขมนิดหน่อย', 'ขมมาก'],
     sweetness: ['ไม่มี', 'นิดหน่อย', 'หวานชัด'],
     aftertaste: ['ไม่มี', 'สั้นๆ', 'ยาว'],
   },

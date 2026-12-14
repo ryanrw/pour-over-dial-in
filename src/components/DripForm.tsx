@@ -5,8 +5,9 @@ import {
   FLAVOR_NOTES,
   FLAWS,
   JAR_KEYS,
-  LEVEL_KEYS,
+  LESS_KEYS,
   LIKINGS,
+  MORE_KEYS,
   type BrewStyle,
   type DripInput,
   type Evaluation,
@@ -55,7 +56,9 @@ export function DripForm({ id, initial, starts, otherStars, starred: initialStar
   const [recipe, setRecipe] = useState(initial.recipe)
   const [finishTime, setFinishTime] = useState(initial.finishTime)
   const [evaluation, setEvaluation] = useState<Evaluation>(initial.evaluation)
-  const [starred, setStarred] = useState(initialStarred)
+  // the star picked for each style, so switching style and back keeps the choice
+  const [stars, setStars] = useState<Partial<Record<BrewStyle, boolean>>>({ [initial.style]: initialStarred })
+  const starred = stars[style] ?? false
   const [comment, setComment] = useState(initial.comment)
   const [adjustment, setAdjustment] = useState(initial.adjustment)
 
@@ -63,9 +66,9 @@ export function DripForm({ id, initial, starts, otherStars, starred: initialStar
   const sub = (text: string) => (lang === 'th' ? text : undefined)
 
   const changeStyle = (next: BrewStyle) => {
+    if (next === style) return
     setStyle(next)
-    // a star belongs to one style: switching away drops it, switching back restores it
-    setStarred(initialStarred && next === initial.style)
+    // each style starts from its own latest recipe
     const draft = starts?.[next]?.draft
     if (!draft) return
     setDose(numToStr(draft.dose))
@@ -221,20 +224,25 @@ export function DripForm({ id, initial, starts, otherStars, starred: initialStar
             ends={t.jarEnds[key]}
           />
         ))}
-        <div className="choice-group">
-          <p className="choice-group-label">{t.moreIsBetter}</p>
-          {LEVEL_KEYS.map((key) => (
-            <Choice
-              key={key}
-              label={t.scores[key]}
-              sublabel={sub(en.scores[key])}
-              options={LEVEL_VALUES.map((v) => ({ value: v, label: t.levels[key][v] }))}
-              value={evaluation[key]}
-              onChange={(v) => rate(key, v)}
-              hint={key === 'aftertaste' ? t.aftertasteHint : undefined}
-            />
-          ))}
-        </div>
+        {[
+          { label: t.lessIsBetter, keys: LESS_KEYS },
+          { label: t.moreIsBetter, keys: MORE_KEYS },
+        ].map((group) => (
+          <div key={group.label} className="choice-group">
+            <p className="choice-group-label">{group.label}</p>
+            {group.keys.map((key) => (
+              <Choice
+                key={key}
+                label={t.scores[key]}
+                sublabel={sub(en.scores[key])}
+                options={LEVEL_VALUES.map((v) => ({ value: v, label: t.levels[key][v] }))}
+                value={evaluation[key]}
+                onChange={(v) => rate(key, v)}
+                hint={key === 'aftertaste' ? t.aftertasteHint : undefined}
+              />
+            ))}
+          </div>
+        ))}
       </section>
 
       <section className="form-section">
@@ -250,7 +258,7 @@ export function DripForm({ id, initial, starts, otherStars, starred: initialStar
           type="button"
           className={`star-btn ${starred ? 'on' : ''}`}
           aria-pressed={starred}
-          onClick={() => setStarred(!starred)}
+          onClick={() => setStars((s) => ({ ...s, [style]: !starred }))}
         >
           {starLabel}
         </button>
