@@ -250,6 +250,7 @@ export function DripForm({ id, initial, starts, otherStars, starred: initialStar
         <Choice
           className="liking"
           label={t.likingTitle}
+          hideLabel
           options={LIKINGS.map((v) => ({ value: v, label: t.liking[v] }))}
           value={evaluation.liking}
           onChange={(v) => rate('liking', v)}

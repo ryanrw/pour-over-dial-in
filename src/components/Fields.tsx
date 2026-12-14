@@ -86,6 +86,8 @@ interface ChoiceProps<T> {
   /** words under the two ends of the row, e.g. "thin ↔ heavy" */
   ends?: [string, string]
   hint?: string
+  /** when a heading above already names it; the label is still read out */
+  hideLabel?: boolean
   className?: string
 }
 
@@ -98,14 +100,17 @@ export function Choice<T extends string | number>({
   onChange,
   ends,
   hint,
+  hideLabel,
   className = '',
 }: ChoiceProps<T>) {
   return (
     <div className={`choice ${className}`}>
-      <div className="choice-label">
-        {label}
-        {sublabel && <small>{sublabel}</small>}
-      </div>
+      {!hideLabel && (
+        <div className="choice-label">
+          {label}
+          {sublabel && <small>{sublabel}</small>}
+        </div>
+      )}
       <div className="choice-options" role="radiogroup" aria-label={label}>
         {options.map((o) => (
           <button
