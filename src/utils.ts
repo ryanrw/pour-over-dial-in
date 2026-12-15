@@ -16,6 +16,11 @@ export function round1(n: number): number {
   return Math.round(n * 10) / 10
 }
 
+/** "+1", "−2": a real minus sign, as wide as the plus */
+export function signed(n: number): string {
+  return n > 0 ? `+${n}` : n < 0 ? `−${-n}` : '0'
+}
+
 /** Turns "245" into "2:45" and "2:5" into "2:05"; leaves anything else as typed. */
 export function normalizeTime(value: string): string {
   const v = value.trim()

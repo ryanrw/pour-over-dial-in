@@ -1,5 +1,4 @@
 import type { InputHTMLAttributes, ReactNode } from 'react'
-import { useI18n } from '../i18n'
 
 interface FieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange' | 'prefix'> {
   label: string
@@ -46,60 +45,123 @@ export function TextArea({ label, value, onChange, placeholder, rows = 3 }: Text
   )
 }
 
-interface SwitchProps {
+export interface Option<T> {
+  value: T
   label: string
-  checked: boolean
-  onChange: (checked: boolean) => void
 }
 
-export function Switch({ label, checked, onChange }: SwitchProps) {
-  const { t } = useI18n()
+interface SegmentedProps<T> {
+  label: string
+  options: Option<T>[]
+  value: T
+  onChange: (value: T) => void
+}
+
+/** Pick exactly one, e.g. hot / iced. */
+export function Segmented<T extends string>({ label, options, value, onChange }: SegmentedProps<T>) {
   return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      className="switch-row"
-      onClick={() => onChange(!checked)}
-    >
-      <span className="switch-label">{label}</span>
-      <span className="switch-state">{checked ? t.yes : t.no}</span>
-      <span className={`switch ${checked ? 'on' : ''}`}>
-        <span className="switch-thumb" />
-      </span>
-    </button>
+    <div className="segmented" role="radiogroup" aria-label={label}>
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          role="radio"
+          aria-checked={value === o.value}
+          className={value === o.value ? 'on' : ''}
+          onClick={() => onChange(o.value)}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
   )
 }
 
-interface ScoreInputProps {
+interface ChoiceProps<T> {
   label: string
   sublabel?: string
-  value: number | null
-  onChange: (value: number | null) => void
+  options: Option<T>[]
+  value: T | null
+  onChange: (value: T | null) => void
+  /** words under the two ends of the row, e.g. "thin ↔ heavy" */
+  ends?: [string, string]
+  hint?: string
+  /** when a heading above already names it; the label is still read out */
+  hideLabel?: boolean
+  className?: string
 }
 
-export function ScoreInput({ label, sublabel, value, onChange }: ScoreInputProps) {
+/** A row of buttons for one attribute; may be left empty. */
+export function Choice<T extends string | number>({
+  label,
+  sublabel,
+  options,
+  value,
+  onChange,
+  ends,
+  hint,
+  hideLabel,
+  className = '',
+}: ChoiceProps<T>) {
   return (
-    <div className="score-input" role="radiogroup" aria-label={label}>
-      <div className="score-input-label">
-        {label}
-        {sublabel && <small>{sublabel}</small>}
-      </div>
-      <div className="score-bar-input">
-        {[0, 1, 2, 3, 4].map((n) => (
+    <div className={`choice ${className}`}>
+      {!hideLabel && (
+        <div className="choice-label">
+          {label}
+          {sublabel && <small>{sublabel}</small>}
+        </div>
+      )}
+      <div className="choice-options" role="radiogroup" aria-label={label}>
+        {options.map((o) => (
           <button
-            key={n}
+            key={o.value}
             type="button"
             role="radio"
-            aria-checked={value === n}
-            aria-label={String(n)}
-            className={value != null && n <= value ? 'filled' : ''}
-            // tapping the selected value again clears it
-            onClick={() => onChange(value === n ? null : n)}
-          />
+            aria-checked={value === o.value}
+            className={value === o.value ? 'on' : ''}
+            // tapping the selected option again clears it
+            onClick={() => onChange(value === o.value ? null : o.value)}
+          >
+            {o.label}
+          </button>
         ))}
       </div>
-      <span className={`score-input-value ${value == null ? 'empty' : ''}`}>{value ?? '–'}</span>
+      {ends && (
+        <div className="choice-ends">
+          <span>{ends[0]}</span>
+          <span>{ends[1]}</span>
+        </div>
+      )}
+      {hint && <p className="choice-hint">{hint}</p>}
+    </div>
+  )
+}
+
+interface ChipPickerProps {
+  label: string
+  options: Option<string>[]
+  value: string[]
+  onChange: (value: string[]) => void
+  /** flaws are marked in red */
+  tone?: 'flaw'
+}
+
+/** Tick any number of chips. */
+export function ChipPicker({ label, options, value, onChange, tone }: ChipPickerProps) {
+  const toggle = (v: string) => onChange(value.includes(v) ? value.filter((x) => x !== v) : [...value, v])
+  return (
+    <div className={`chip-picker ${tone ?? ''}`} role="group" aria-label={label}>
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          aria-pressed={value.includes(o.value)}
+          className={value.includes(o.value) ? 'on' : ''}
+          onClick={() => toggle(o.value)}
+        >
+          {o.label}
+        </button>
+      ))}
     </div>
   )
 }

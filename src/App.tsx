@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { useAuth } from './auth'
 import { AccountBox } from './components/AccountBox'
 import { CloudUploadPrompt } from './components/CloudUploadPrompt'
-import { DripForm } from './components/DripForm'
+import { DripForm, type DripStarts } from './components/DripForm'
 import { DripperIcon, MenuIcon } from './components/Icons'
 import { InstallPrompt } from './components/InstallPrompt'
 import { LangSwitch } from './components/LangSwitch'
@@ -15,13 +15,25 @@ import { useInstall } from './install'
 import { parseBackup, restoreBackup } from './backup'
 import { putPhoto } from './photos'
 import { forgetUser, guestData, moveGuestDataTo, sortSessions, unsyncedCount, useAppData } from './store'
-import { emptyScores, type AppData, type Drip, type DripInput, type Session, type SessionInput, sessionTitle } from './types'
+import {
+  BREW_STYLES,
+  bestOf,
+  emptyEvaluation,
+  sessionTitle,
+  type AppData,
+  type BrewStyle,
+  type Drip,
+  type DripInput,
+  type Session,
+  type SessionInput,
+} from './types'
 import { uid } from './utils'
 
 type SessionEditor = { mode: 'new' } | { mode: 'edit'; session: Session }
-type DripEditor = { mode: 'new'; initial: DripInput; previousAdjustment?: string } | { mode: 'edit'; drip: Drip }
+type DripEditor = { mode: 'new'; initial: DripInput; starts?: DripStarts } | { mode: 'edit'; drip: Drip }
 
 const DEFAULT_DRIP: DripInput = {
+  style: 'hot',
   dose: 15,
   ratio: 16,
   water: 240,
@@ -29,17 +41,17 @@ const DEFAULT_DRIP: DripInput = {
   temp: 93,
   recipe: '',
   finishTime: '',
-  scores: emptyScores(),
-  dry: false,
+  evaluation: emptyEvaluation(),
   comment: '',
   adjustment: '',
 }
 
 /** Carry over brew parameters; the evaluation is always filled in fresh. */
 function draftFrom(base: Drip | undefined, keepGrind: boolean): DripInput {
-  if (!base) return { ...DEFAULT_DRIP, scores: emptyScores() }
+  if (!base) return { ...DEFAULT_DRIP, evaluation: emptyEvaluation() }
   return {
     ...DEFAULT_DRIP,
+    style: base.style,
     dose: base.dose,
     ratio: base.ratio,
     water: base.water,
@@ -47,7 +59,7 @@ function draftFrom(base: Drip | undefined, keepGrind: boolean): DripInput {
     temp: base.temp,
     recipe: base.recipe,
     finishTime: base.finishTime,
-    scores: emptyScores(),
+    evaluation: emptyEvaluation(),
   }
 }
 
@@ -154,13 +166,15 @@ export default function App() {
 
   const openNewDrip = (base?: Drip) => {
     if (!current) return
-    const latest = currentDrips.at(-1)
-    if (base ?? latest) {
-      setDripEditor({
-        mode: 'new',
-        initial: draftFrom(base ?? latest, true),
-        previousAdjustment: (base ?? latest)?.adjustment,
-      })
+    const from = base ?? currentDrips.at(-1)
+    if (from) {
+      // each style starts from its own last brew: hot and iced recipes differ on purpose
+      const starts: DripStarts = {}
+      for (const style of BREW_STYLES) {
+        const src = style === from.style ? from : currentDrips.findLast((d) => d.style === style)
+        if (src) starts[style] = { draft: draftFrom(src, true), adjustment: src.adjustment }
+      }
+      setDripEditor({ mode: 'new', initial: draftFrom(from, true), starts })
       return
     }
     // first brew of this coffee: start from the most recent brew of any coffee
@@ -172,11 +186,21 @@ export default function App() {
     })
   }
 
-  const saveDrip = (input: DripInput) => {
+  const saveDrip = (input: DripInput, starred: boolean) => {
     if (!dripEditor || !current) return
-    if (dripEditor.mode === 'new') store.addDrip(current.id, input)
-    else store.updateDrip(dripEditor.drip.id, input)
+    if (dripEditor.mode === 'new') store.addDrip(current.id, input, starred)
+    else store.updateDrip(dripEditor.drip.id, input, starred)
     setDripEditor(null)
+  }
+
+  /** # of the drip holding each style's star, other than the one being edited */
+  const otherStars = (editingId?: string) => {
+    const stars: Partial<Record<BrewStyle, number>> = {}
+    for (const style of BREW_STYLES) {
+      const best = bestOf(currentDrips, style)
+      if (best && best.id !== editingId) stars[style] = currentDrips.indexOf(best) + 1
+    }
+    return stars
   }
 
   const deleteSession = () => {
@@ -264,6 +288,8 @@ export default function App() {
 
       <main className="main">
         <SessionView
+          // a fresh view per coffee, so the hot/iced filter doesn't carry over
+          key={current.id}
           session={current}
           drips={currentDrips}
           onEditSession={() => setSessionEditor({ mode: 'edit', session: current })}
@@ -308,7 +334,11 @@ export default function App() {
           <DripForm
             id="drip-form"
             initial={dripEditor.mode === 'new' ? dripEditor.initial : dripEditor.drip}
-            previousAdjustment={dripEditor.mode === 'new' ? dripEditor.previousAdjustment : undefined}
+            starts={dripEditor.mode === 'new' ? dripEditor.starts : undefined}
+            otherStars={otherStars(dripEditor.mode === 'edit' ? dripEditor.drip.id : undefined)}
+            starred={
+              dripEditor.mode === 'edit' && bestOf(currentDrips, dripEditor.drip.style)?.id === dripEditor.drip.id
+            }
             onSubmit={saveDrip}
           />
         </Modal>

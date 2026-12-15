@@ -2,7 +2,14 @@ import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
 import type { User } from './auth'
 import { prunePhotos } from './photos'
 import { clearKey, entry, localPhotoIds, Outbox, PREFIX, Syncer, type Changes, type SyncState } from './sync'
-import { normalizeData, type AppData, type Drip, type DripInput, type Session, type SessionInput } from './types'
+import {
+  normalizeData,
+  type AppData,
+  type Drip,
+  type DripInput,
+  type Session,
+  type SessionInput,
+} from './types'
 import { uid } from './utils'
 
 /** Data of someone not signed in; also where everything lived before accounts existed. */
@@ -151,6 +158,26 @@ export function sortSessions(data: AppData): Session[] {
   )
 }
 
+/**
+ * The drips to save for `drip`: itself, plus any other drip of the coffee that
+ * held the star of its style, now without it. Only drips are written, never
+ * the coffee record.
+ */
+function withStar(drips: Drip[], drip: Drip): Drip[] {
+  if (drip.bestAt == null) return [drip]
+  const others = drips.filter(
+    (d) => d.sessionId === drip.sessionId && d.id !== drip.id && d.style === drip.style && d.bestAt != null,
+  )
+  return [drip, ...others.map((d) => ({ ...d, bestAt: null, updatedAt: drip.updatedAt }))]
+}
+
+/** Replace drips by id, adding the ones that are new. */
+function putDrips(drips: Drip[], changed: Drip[]): Drip[] {
+  const byId = new Map(changed.map((d) => [d.id, d]))
+  const kept = drips.map((d) => byId.get(d.id) ?? d)
+  return [...kept, ...changed.filter((d) => !drips.some((old) => old.id === d.id))]
+}
+
 const noSync = () => () => {}
 const SYNC_EVERY_MS = 5 * 60 * 1000
 const PUSH_DELAY_MS = 800
@@ -247,23 +274,29 @@ export function useAppData(user: User | null, onExpired: () => void) {
     [store],
   )
 
+  /** `starred` gives the drip the best-of-bag star of its style, or takes it away. */
   const addDrip = useCallback(
-    (sessionId: string, input: DripInput) => {
+    (sessionId: string, input: DripInput, starred: boolean) => {
       const now = Date.now()
-      const drip: Drip = { ...input, id: uid(), sessionId, createdAt: now, updatedAt: now }
+      const drip: Drip = { ...input, id: uid(), sessionId, createdAt: now, updatedAt: now, bestAt: starred ? now : null }
       const d = store.data
-      store.commit({ ...d, drips: [...d.drips, drip] }, { drips: [entry(drip)] })
+      const changed = withStar(d.drips, drip)
+      store.commit({ ...d, drips: putDrips(d.drips, changed) }, { drips: changed.map((dr) => entry(dr)) })
     },
     [store],
   )
 
   const updateDrip = useCallback(
-    (id: string, input: DripInput) => {
+    (id: string, input: DripInput, starred: boolean) => {
       const d = store.data
       const old = d.drips.find((dr) => dr.id === id)
       if (!old) return
-      const drip: Drip = { ...old, ...input, updatedAt: Date.now() }
-      store.commit({ ...d, drips: d.drips.map((dr) => (dr.id === id ? drip : dr)) }, { drips: [entry(drip)] })
+      const now = Date.now()
+      // keep when it was starred, unless the star is new or moved to the other style
+      const keepStar = old.bestAt != null && old.style === input.style
+      const drip: Drip = { ...old, ...input, updatedAt: now, bestAt: starred ? (keepStar ? old.bestAt : now) : null }
+      const changed = withStar(d.drips, drip)
+      store.commit({ ...d, drips: putDrips(d.drips, changed) }, { drips: changed.map((dr) => entry(dr)) })
     },
     [store],
   )
